@@ -2,7 +2,7 @@
 
 An unofficial Linux add-on for [`mpd-discord-rpc`](https://github.com/JakeStanger/mpd-discord-rpc) that makes Discord Rich Presence use the cover embedded in the currently playing MPD track first, rather than an unrelated MusicBrainz match. If MPD has no embedded/local artwork, the original online lookup remains the fallback.
 
-The installer leaves the distro/AUR-managed executable alone. It builds a patched copy under `~/.local/bin/` and uses one `systemd --user` service to manage the RPC, a small local image server, and a Cloudflare Quick Tunnel. No terminal windows need to stay open.
+The installer leaves the distro/AUR-managed executable alone. It builds a patched copy under `~/.local/bin/` and points the existing `systemd --user` service at it. Only that one process runs; no terminal windows need to stay open.
 
 ## Requirements
 
@@ -11,7 +11,7 @@ You need all of the following:
 - Linux with `systemd --user`.
 - A working MPD server and a working Discord desktop client.
 - The upstream `mpd-discord-rpc` package and its user service (`mpd-discord-rpc.service`).
-- `git`, Rust/Cargo, Python 3.10+, and `cloudflared` in `PATH`.
+- `git`, Rust/Cargo and Python 3.10+ in `PATH` (Python is only used during install).
 - Internet access when building and while showing covers to Discord.
 
 ### Arch Linux
@@ -19,7 +19,7 @@ You need all of the following:
 Install build/runtime dependencies:
 
 ```bash
-sudo pacman -S --needed git rust python cloudflared
+sudo pacman -S --needed git rust python
 ```
 
 Install `mpd-discord-rpc` separately if you don't already have it. For example, with an AUR helper:
@@ -48,8 +48,6 @@ bash install.sh
 
 The package-managed binary is not replaced. The first build downloads Rust dependencies and may take a little while.
 
-If the installer reports that port `8765` is occupied, stop any manually started Python HTTP server or old test setup on that port, then rerun `bash install.sh`.
-
 ## Everyday commands
 
 ```bash
@@ -58,14 +56,12 @@ mpd-discord-art stop
 mpd-discord-art restart
 mpd-discord-art status
 mpd-discord-art logs
-mpd-discord-art url
 ```
 
 - `start` / `stop` start or stop the full setup.
-- `restart` refreshes the RPC, artwork server, and tunnel.
+- `restart` restarts the service.
 - `status` shows the systemd user service.
 - `logs` follows the combined logs; press `Ctrl+C` to stop viewing logs, not the service.
-- `url` prints the latest Quick Tunnel URL.
 
 Raw service controls are also available:
 
@@ -80,19 +76,18 @@ The helper is installed to `~/.local/bin/mpd-discord-art`. If your shell cannot 
 
 ## How the artwork path works
 
-1. The patched RPC asks MPD for the current track's artwork.
-2. The image is written to `~/.cache/mpd-discord-rpc-art/`, named after a hash of its contents (for example `0123456789abcdef.jpg`), so each URL always shows the same picture. Only the current and previous covers are kept. Pausing, seeking or editing the queue does not re-read the cover; only a song change does.
-3. A local HTTP server bound only to `127.0.0.1:8765` serves only those cover files; it does not list directories or serve music files.
-4. `cloudflared` creates a public HTTPS Quick Tunnel to that image server.
-5. If the Quick Tunnel URL changes, the supervisor restarts the RPC using the new URL.
+1. When the song changes, the patched RPC asks MPD for the track's cover (the embedded picture first, then a `cover.jpg`-style file in the album folder).
+2. Discord can only show an image from a public `https://` link, so the cover is uploaded once to a temporary image host: [litterbox.catbox.moe](https://litterbox.catbox.moe) (kept 72 hours), or [uguu.se](https://uguu.se) (kept 3 hours) if litterbox fails.
+3. The link is remembered in `~/.cache/mpd-discord-rpc-art/uploads.tsv` and reused for every song with the same cover until it is about to expire, then the cover is uploaded again.
+4. If the track has no local cover, or every upload fails, the original MusicBrainz / Cover Art Archive lookup is used.
+
+Pausing, seeking or editing the queue does not re-read or re-upload anything.
 
 ### Privacy and reliability notes
 
-- Cloudflare Quick Tunnels are intended for testing/development and use temporary `trycloudflare.com` hostnames; no Cloudflare account or domain is needed. A URL may change after a restart.
-- Anyone who gets the current tunnel URL can fetch the current cover image. Do not place private images in the artwork cache while the tunnel is running. The service exposes cover images only, not your music files.
-- The service requires the network for Discord presence and tunnel operation.
-
-See [Cloudflare Quick Tunnels documentation](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+- Covers you play are uploaded to a third-party host and are reachable by anyone with the link until they expire. Only the cover image is uploaded, never your music files or file names.
+- These free hosts are run by small teams and are occasionally down or blocked by some networks; that is why there is a second host and the MusicBrainz fallback.
+- Set `MPD_DISCORD_RPC_EMBEDDED_ART=0` in the service environment to turn uploading off and use only the online lookup.
 
 ## Troubleshooting
 
@@ -102,8 +97,7 @@ journalctl --user -u mpd-discord-rpc.service -n 100 --no-pager
 ```
 
 - **Service won't start:** use `status` and the journal command above.
-- **Port 8765 is occupied:** stop any manual HTTP server on that port and rerun the installer.
-- **Wrong/stale cover:** switch tracks and run `mpd-discord-art logs`; look for `Published MPD artwork at` and `Quick Tunnel ready`.
+- **Cover missing or a question mark:** switch tracks and run `mpd-discord-art logs`; look for `Uploaded cover to` (success) or `Cover upload to ... failed` (that host is down or blocked).
 - **Missing dependency:** install the command named in the installer's error message.
 - **Source mismatch:** the patcher stops instead of guessing if the upstream source structure differs. Review the error before changing or deleting the source clone.
 
@@ -127,10 +121,10 @@ Neither option uninstalls the distro/AUR `mpd-discord-rpc` package. `--purge` re
 
 ```bash
 python -m unittest discover -s tests -v
-python -m compileall -q art-server.py supervisor.py patch_source.py
+python -m compileall -q patch_source.py
 bash -n install.sh uninstall.sh mpd-discord-art
 ```
 
 ## Attribution
 
-This is an independent add-on, not affiliated with or endorsed by Jake Stanger, Discord, or Cloudflare. It fetches the upstream [`mpd-discord-rpc`](https://github.com/JakeStanger/mpd-discord-rpc) source at install time; upstream has its own MIT license. This repository's own installer and helper scripts are MIT-licensed.
+This is an independent add-on, not affiliated with or endorsed by Jake Stanger, Discord, or the image hosts. It fetches the upstream [`mpd-discord-rpc`](https://github.com/JakeStanger/mpd-discord-rpc) source at install time; upstream has its own MIT license. This repository's own installer and helper scripts are MIT-licensed.
