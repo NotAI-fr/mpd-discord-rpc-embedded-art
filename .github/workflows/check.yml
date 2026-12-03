@@ -14,7 +14,7 @@ jobs:
           python-version: '3.12'
       - name: Python syntax and patcher tests
         run: |
-          python -m compileall -q patch_source.py tests
+          python -m compileall -q art-server.py supervisor.py patch_source.py tests
           python -m unittest discover -s tests -v
       - name: Shell syntax
         run: bash -n install.sh uninstall.sh mpd-discord-art
