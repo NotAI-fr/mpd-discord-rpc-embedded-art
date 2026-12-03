@@ -136,6 +136,16 @@ const UPLOAD_HOSTS: &[UploadHost] = &[
         json: false,
         lifetime_hours: 72,
     },
+    // Permanent host from the same people as litterbox. Covers stay up, so
+    // each cover is only ever uploaded once.
+    UploadHost {
+        name: "catbox.moe",
+        url: "https://catbox.moe/user/api.php",
+        fields: &[("reqtype", "fileupload")],
+        file_field: "fileToUpload",
+        json: false,
+        lifetime_hours: 24 * 365 * 10,
+    },
     UploadHost {
         name: "uguu.se",
         url: "https://uguu.se/upload",

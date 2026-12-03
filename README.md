@@ -77,7 +77,7 @@ The helper is installed to `~/.local/bin/mpd-discord-art`. If your shell cannot 
 ## How the artwork path works
 
 1. When the song changes, the patched RPC asks MPD for the track's cover (the embedded picture first, then a `cover.jpg`-style file in the album folder).
-2. Discord can only show an image from a public `https://` link, so the cover is uploaded once to a temporary image host: [litterbox.catbox.moe](https://litterbox.catbox.moe) (kept 72 hours), or [uguu.se](https://uguu.se) (kept 3 hours) if litterbox fails.
+2. Discord can only show an image from a public `https://` link, so the cover is uploaded once to a temporary image host: [litterbox.catbox.moe](https://litterbox.catbox.moe) (kept 72 hours). If that fails it tries [catbox.moe](https://catbox.moe) (kept permanently), then [uguu.se](https://uguu.se) (kept 3 hours).
 3. The link is remembered in `~/.cache/mpd-discord-rpc-art/uploads.tsv` and reused for every song with the same cover until it is about to expire, then the cover is uploaded again.
 4. If the track has no local cover, or every upload fails, the original MusicBrainz / Cover Art Archive lookup is used.
 
@@ -85,7 +85,7 @@ Pausing, seeking or editing the queue does not re-read or re-upload anything.
 
 ### Privacy and reliability notes
 
-- Covers you play are uploaded to a third-party host and are reachable by anyone with the link until they expire. Only the cover image is uploaded, never your music files or file names.
+- Covers you play are uploaded to a third-party host and are reachable by anyone with the link until they expire (never, for catbox.moe). Only the cover image is uploaded, never your music files or file names.
 - These free hosts are run by small teams and are occasionally down or blocked by some networks; that is why there is a second host and the MusicBrainz fallback.
 - Set `MPD_DISCORD_RPC_EMBEDDED_ART=0` in the service environment to turn uploading off and use only the online lookup.
 
