@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Expose only the current cover image; never list or serve the music library."""
+"""Expose only published cover images; never list or serve the music library."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 import os
+import re
 
 ART_DIR = Path(os.environ.get("MPD_DISCORD_RPC_ART_DIR", str(Path.home() / ".cache/mpd-discord-rpc-art")))
 HOST = "127.0.0.1"
@@ -15,7 +17,8 @@ MIME_TYPES = {
     ".gif": "image/gif",
     ".avif": "image/avif",
 }
-ALLOWED = {"cover.jpg", "cover.jpeg", "cover.png", "cover.webp", "cover.gif", "cover.avif"}
+# Covers are named after a hash of their contents, e.g. 0123456789abcdef.jpg.
+ALLOWED = re.compile(r"[0-9a-f]{16}\.(?:jpg|png|webp|gif|avif)")
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "MPDDiscordArtwork/1.0"
@@ -27,9 +30,8 @@ class Handler(BaseHTTPRequestHandler):
         self._serve(send_body=True)
 
     def _serve(self, send_body: bool):
-        from urllib.parse import urlsplit
         name = urlsplit(self.path).path.lstrip("/")
-        if name not in ALLOWED:
+        if not ALLOWED.fullmatch(name):
             self.send_error(404)
             return
         path = ART_DIR / name
