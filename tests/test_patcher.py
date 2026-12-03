@@ -1,3 +1,4 @@
+import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -10,19 +11,11 @@ PATCHER = ROOT / "patch_source.py"
 FIXTURE = '''use std::time::Duration;
 async fn f() {
     if let Ok((Some(status), current_song)) = mpd.with_client(|client| async move {
-        let status = client.command(commands::Status).await.ok();
-        let current_song = if status.is_some() {
-            client.command(commands::CurrentSong).await.ok().flatten()
-        } else { None };
         (status, current_song)
     }).await {
         service.update_state(&status, current_song).await;
     }
     if let Ok((Some(status), current_song)) = mpd.with_client(|client| async move {
-        let status = client.command(commands::Status).await.ok();
-        let current_song = if status.is_some() {
-            client.command(commands::CurrentSong).await.ok().flatten()
-        } else { None };
         (status, current_song)
     }).await {
         service.update_state(&status, current_song).await;
@@ -43,8 +36,8 @@ class PatcherTests(unittest.TestCase):
             first = subprocess.run([sys.executable, str(PATCHER), str(source)], text=True, capture_output=True)
             self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
             patched = source.read_text()
-            self.assertEqual(patched.count("client.album_art(&current.song.url)"), 2)
-            self.assertEqual(patched.count("publish_embedded_art(embedded_art)"), 1)
+            self.assertEqual(patched.count("service.update_state(&mpd, &status, current_song)"), 2)
+            self.assertEqual(patched.count("embedded_art_url(mpd, &song.url)"), 1)
             second = subprocess.run([sys.executable, str(PATCHER), str(source)], text=True, capture_output=True)
             self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
             self.assertIn("already present and verified", second.stdout)
@@ -57,6 +50,25 @@ class PatcherTests(unittest.TestCase):
             result = subprocess.run([sys.executable, str(PATCHER), str(source)], text=True, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(source.read_text(), before)
+
+    def test_refuses_older_patch_without_writing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "main.rs"
+            source.write_text(FIXTURE + "fn publish_embedded_art(artwork: Option<(Vec<u8>, Option<String>)>) {}\n")
+            before = source.read_text()
+            result = subprocess.run([sys.executable, str(PATCHER), str(source)], text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(source.read_text(), before)
+
+
+class ArtServerTests(unittest.TestCase):
+    def test_only_hashed_cover_names_are_allowed(self):
+        spec = importlib.util.spec_from_file_location("art_server", ROOT / "art-server.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertTrue(module.ALLOWED.fullmatch("0123456789abcdef.jpg"))
+        for name in ["cover.jpg", "../music/song.flac", "0123456789abcdef.flac", "0123456789ABCDEF.jpg", ""]:
+            self.assertIsNone(module.ALLOWED.fullmatch(name), name)
 
 
 if __name__ == "__main__":

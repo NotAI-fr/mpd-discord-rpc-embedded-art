@@ -8,8 +8,6 @@ LIBEXEC_DIR="$HOME/.local/libexec/mpd-discord-rpc-embedded-art"
 ART_DIR="$HOME/.cache/mpd-discord-rpc-art"
 DROPIN_DIR="$HOME/.config/systemd/user/mpd-discord-rpc.service.d"
 DROPIN="$DROPIN_DIR/embedded-art.conf"
-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/mpd-discord-rpc-embedded-art"
-BACKUP="$STATE_DIR/previous-embedded-art.conf"
 PORT=8765
 UPSTREAM_REF="${MPD_DISCORD_RPC_UPSTREAM_REF:-v1.11.0}"
 
@@ -36,23 +34,26 @@ finally:
 sys.exit(0 if busy else 1)
 PY
 then
-    fail "Port $PORT is already serving something on localhost. Stop the manually started 'python -m http.server 8765' terminal (Ctrl+C), then rerun this installer. Also stop your manually started cloudflared Quick Tunnel so only systemd manages it."
+    fail "Port $PORT is already in use on localhost. Stop whatever is using it (for example a manually started 'python -m http.server $PORT'), then rerun this installer."
 fi
 
-mkdir -p "$(dirname "$SRC_DIR")" "$BIN_DIR" "$LIBEXEC_DIR" "$ART_DIR" "$DROPIN_DIR" "$STATE_DIR"
+mkdir -p "$(dirname "$SRC_DIR")" "$BIN_DIR" "$LIBEXEC_DIR" "$ART_DIR" "$DROPIN_DIR"
 
 if [[ ! -d "$SRC_DIR/.git" ]]; then
     [[ ! -e "$SRC_DIR" ]] || fail "Refusing to overwrite non-git path: $SRC_DIR"
     echo "Cloning upstream mpd-discord-rpc source into $SRC_DIR"
     git clone --depth 1 --branch "$UPSTREAM_REF" https://github.com/JakeStanger/mpd-discord-rpc.git "$SRC_DIR"
 else
-    echo "Using existing source tree: $SRC_DIR"
-fi
-
-# Preserve the previous static-URL drop-in for reference, but do not restore it on uninstall:
-# its Quick Tunnel URL is temporary and may already be dead.
-if [[ -f "$DROPIN" ]] && ! grep -q 'mpd-discord-rpc-embedded-art/supervisor.py' "$DROPIN" && [[ ! -e "$BACKUP" ]]; then
-    cp -p "$DROPIN" "$BACKUP"
+    # Reuse the clone (keeps Cargo's build cache) but always reset it to a clean
+    # copy of the pinned upstream version, dropping any previous patch.
+    echo "Updating existing source tree to upstream $UPSTREAM_REF: $SRC_DIR"
+    git -C "$SRC_DIR" fetch --depth 1 origin "refs/tags/$UPSTREAM_REF:refs/tags/$UPSTREAM_REF" 2>/dev/null \
+        || git -C "$SRC_DIR" fetch --depth 1 origin "$UPSTREAM_REF"
+    if git -C "$SRC_DIR" rev-parse -q --verify "refs/tags/$UPSTREAM_REF^{commit}" >/dev/null; then
+        git -C "$SRC_DIR" checkout --quiet --force --detach "refs/tags/$UPSTREAM_REF"
+    else
+        git -C "$SRC_DIR" checkout --quiet --force --detach FETCH_HEAD
+    fi
 fi
 
 install -m755 "$PACKAGE_DIR/patch_source.py" "$LIBEXEC_DIR/patch_source.py"

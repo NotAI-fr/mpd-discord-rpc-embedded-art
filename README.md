@@ -42,7 +42,7 @@ bash install.sh
 ```
 
 1. Checks required commands and confirms the upstream user service exists.
-2. Clones upstream `mpd-discord-rpc` at `v1.11.0` for a fresh install, then applies a guarded patch. If you've already got the source clone from an earlier install, it reuses that clone.
+2. Clones upstream `mpd-discord-rpc` at `v1.11.0`, then applies a guarded patch. On a reinstall it reuses the existing clone (and its build cache) but resets it to a clean copy of the pinned version first.
 3. Builds with Cargo's lockfile (`--locked`) and only switches the user service after a successful build.
 4. Installs the helper command and a systemd override, then enables and starts the service.
 
@@ -81,8 +81,8 @@ The helper is installed to `~/.local/bin/mpd-discord-art`. If your shell cannot 
 ## How the artwork path works
 
 1. The patched RPC asks MPD for the current track's artwork.
-2. The embedded image is written to `~/.cache/mpd-discord-rpc-art/`.
-3. A local HTTP server bound only to `127.0.0.1:8765` exposes allow-listed image filenames only; it does not list directories or serve music files.
+2. The image is written to `~/.cache/mpd-discord-rpc-art/`, named after a hash of its contents (for example `0123456789abcdef.jpg`), so each URL always shows the same picture. Only the current and previous covers are kept. Pausing, seeking or editing the queue does not re-read the cover; only a song change does.
+3. A local HTTP server bound only to `127.0.0.1:8765` serves only those cover files; it does not list directories or serve music files.
 4. `cloudflared` creates a public HTTPS Quick Tunnel to that image server.
 5. If the Quick Tunnel URL changes, the supervisor restarts the RPC using the new URL.
 
