@@ -1,3 +1,4 @@
+import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -58,6 +59,16 @@ class PatcherTests(unittest.TestCase):
             result = subprocess.run([sys.executable, str(PATCHER), str(source)], text=True, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(source.read_text(), before)
+
+
+class ArtServerTests(unittest.TestCase):
+    def test_only_hashed_cover_names_are_allowed(self):
+        spec = importlib.util.spec_from_file_location("art_server", ROOT / "art-server.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertTrue(module.ALLOWED.fullmatch("0123456789abcdef.jpg"))
+        for name in ["cover.jpg", "../music/song.flac", "0123456789abcdef.flac", "0123456789ABCDEF.jpg", ""]:
+            self.assertIsNone(module.ALLOWED.fullmatch(name), name)
 
 
 if __name__ == "__main__":

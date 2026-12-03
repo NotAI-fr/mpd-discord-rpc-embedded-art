@@ -22,9 +22,9 @@ if [[ "$PURGE" == 1 ]]; then
   rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/src/mpd-discord-rpc-embedded-art"
   rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/mpd-discord-rpc-embedded-art"
   rm -rf "$HOME/.cache/mpd-discord-rpc-art"
-  echo "Removed the patched user binary, source clone, old state, and uploaded-cover list. The distro/AUR package was not removed."
+  echo "Removed the patched user binary, source clone, state backup, and artwork cache. The distro/AUR package was not removed."
 else
-  echo "Restored the package's original user service configuration."
-  echo "The patched binary/source and the uploaded-cover list were left in place."
+  echo "Removed the supervisor and restored the package's original user service configuration."
+  echo "The patched binary/source and cached cover were left in place as a safety backup."
   echo "For full cleanup of those user-local files, rerun: bash $0 --purge"
 fi
