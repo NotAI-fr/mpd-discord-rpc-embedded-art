@@ -76,7 +76,7 @@ Installed: embedded-cover Discord Rich Presence
 
 The service runs the patched mpd-discord-rpc. When a song with local cover art
 plays, the cover is uploaded once to a temporary image host (litterbox.catbox.moe,
-or uguu.se as a backup) so Discord can show it. If no local cover exists or every
+with catbox.moe and uguu.se as backups) so Discord can show it. If no local cover exists or every
 upload fails, the usual online cover lookup is used.
 
 Useful commands:
