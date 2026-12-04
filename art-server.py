@@ -31,6 +31,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def _serve(self, send_body: bool):
         name = urlsplit(self.path).path.lstrip("/")
+        if name == "healthz":
+            # Used by the supervisor to check the tunnel from the outside.
+            body = b"ok\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if send_body:
+                self.wfile.write(body)
+            return
         if not ALLOWED.fullmatch(name):
             self.send_error(404)
             return
@@ -53,6 +64,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def log_message(self, fmt, *args):
+        if self.path == "/healthz" and args and str(args[1]) == "200":
+            return
         print(f"HTTP {self.address_string()} - {fmt % args}", flush=True)
 
 if __name__ == "__main__":

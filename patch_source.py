@@ -70,7 +70,52 @@ replace(
     "MusicBrainz artwork lookup",
 )
 
-HELPERS = r'''/// Last song we looked up embedded art for, and the URL we published (if any).
+# Discord sometimes drops presence updates (rate limits, reconnects), which
+# leaves an old song showing. Re-send the current state every 15 seconds while
+# connected so the status always catches up.
+replace(
+    "    loop {\n        tokio::select! {\n",
+    "    let mut refresh = tokio::time::interval(Duration::from_secs(15));\n"
+    "    refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);\n"
+    "    loop {\n        tokio::select! {\n"
+    "            _ = refresh.tick() => {\n"
+    "                if DISCORD_READY.load(std::sync::atomic::Ordering::Relaxed) {\n"
+    "                    if let Ok((Some(status), current_song)) = mpd.with_client(|client| async move {\n"
+    "                        let status = client.command(commands::Status).await.ok();\n"
+    "                        let current_song = if status.is_some() {\n"
+    "                            client.command(commands::CurrentSong).await.ok().flatten()\n"
+    "                        } else {\n"
+    "                            None\n"
+    "                        };\n"
+    "                        (status, current_song)\n"
+    "                    }).await {\n"
+    "                        debug!(\"Periodic presence refresh\");\n"
+    "                        service.update_state(&mpd, &status, current_song).await;\n"
+    "                    }\n"
+    "                }\n"
+    "            }\n",
+    1,
+    "main event loop",
+)
+replace(
+    "                    ServiceEvent::Ready => {\n",
+    "                    ServiceEvent::Ready => {\n"
+    "                        DISCORD_READY.store(true, std::sync::atomic::Ordering::Relaxed);\n",
+    1,
+    "Discord ready handler",
+)
+replace(
+    "                    ServiceEvent::Error(err) => {\n",
+    "                    ServiceEvent::Error(err) => {\n"
+    "                        DISCORD_READY.store(false, std::sync::atomic::Ordering::Relaxed);\n",
+    1,
+    "Discord error handler",
+)
+
+HELPERS = r'''/// Whether the Discord connection is up; the periodic refresh only runs then.
+static DISCORD_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Last song we looked up embedded art for, and the URL we published (if any).
 /// MPD sends events for pause, seek and queue edits too; this avoids re-reading
 /// and re-writing the same cover every time.
 static LAST_ART: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
