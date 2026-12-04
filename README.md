@@ -84,7 +84,8 @@ The helper is installed to `~/.local/bin/mpd-discord-art`. If your shell cannot 
 2. The image is written to `~/.cache/mpd-discord-rpc-art/`, named after a hash of its contents (for example `0123456789abcdef.jpg`), so each URL always shows the same picture. Only the current and previous covers are kept. Pausing, seeking or editing the queue does not re-read the cover; only a song change does.
 3. A local HTTP server bound only to `127.0.0.1:8765` serves only those cover files; it does not list directories or serve music files.
 4. `cloudflared` creates a public HTTPS Quick Tunnel to that image server.
-5. If the Quick Tunnel URL changes, the supervisor restarts the RPC using the new URL.
+5. The supervisor checks the tunnel from the internet every 30 seconds (`/healthz`) and watches cloudflared's log. If Cloudflare drops the tunnel (common after sleep or a network drop) or it stops answering, it starts a new tunnel and restarts the RPC with the new URL. Cover links are only handed to Discord once the tunnel is reachable, because Discord fetches each link once and remembers a failure.
+6. The RPC re-sends the current song to Discord every 15 seconds, so a dropped update (for example while Discord restarts) can't leave an old song on your status.
 
 ### Privacy and reliability notes
 

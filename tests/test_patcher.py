@@ -10,6 +10,18 @@ PATCHER = ROOT / "patch_source.py"
 
 FIXTURE = '''use std::time::Duration;
 async fn f() {
+    loop {
+        tokio::select! {
+            Some(event) = rx.recv() => {
+                match event {
+                    ServiceEvent::Ready => {
+                    },
+                    ServiceEvent::Error(err) => {
+                    }
+                }
+            },
+        }
+    }
     if let Ok((Some(status), current_song)) = mpd.with_client(|client| async move {
         (status, current_song)
     }).await {
@@ -36,8 +48,10 @@ class PatcherTests(unittest.TestCase):
             first = subprocess.run([sys.executable, str(PATCHER), str(source)], text=True, capture_output=True)
             self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
             patched = source.read_text()
-            self.assertEqual(patched.count("service.update_state(&mpd, &status, current_song)"), 2)
+            self.assertEqual(patched.count("service.update_state(&mpd, &status, current_song)"), 3)
             self.assertEqual(patched.count("embedded_art_url(mpd, &song.url)"), 1)
+            self.assertEqual(patched.count("refresh.tick()"), 1)
+            self.assertEqual(patched.count("DISCORD_READY.store("), 2)
             second = subprocess.run([sys.executable, str(PATCHER), str(source)], text=True, capture_output=True)
             self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
             self.assertIn("already present and verified", second.stdout)
