@@ -17,8 +17,8 @@ if not path.is_file():
     raise SystemExit(f"Source file not found: {path}")
 s = path.read_text()
 
-if MARKER in s or "MPD_DISCORD_RPC_ART_BASE_URL" in s:
-    if MARKER in s and "fn embedded_art_url(" in s:
+if MARKER in s:
+    if "fn cover_url(" in s:
         print("Embedded-art patch already present and verified.")
         sys.exit(0)
     raise SystemExit(
@@ -190,21 +190,30 @@ impl Drop for DiscordWatchdog {
     }
 }
 
-/// Last song we looked up a cover for, and the URL we found (if any).
-/// MPD sends events for pause, seek and queue edits too; this looks up each
-/// song only once, whether or not a cover was found.
-static LAST_ART: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
+/// Last song we looked up a cover for, the tunnel address at that time, and the
+/// URL we found (if any). MPD sends events for pause, seek and queue edits too;
+/// this looks up each song only once per tunnel, whether or not a cover was found.
+static LAST_ART: Mutex<Option<(String, String, Option<String>)>> = Mutex::new(None);
+
+fn art_dir() -> Option<PathBuf> {
+    std::env::var_os("MPD_DISCORD_RPC_ART_DIR").map(PathBuf::from)
+}
 
 /// The cover from MPD, or else from MusicBrainz.
 async fn cover_url(mpd: &MultiHostClient, online: &mut AlbumArtClient, song: Song) -> Option<String> {
-    let base_url = std::env::var("MPD_DISCORD_RPC_ART_BASE_URL").ok()?;
-    let cache_key = format!("{base_url}\n{}", song.url);
-    if let Some((key, url)) = LAST_ART.lock().ok()?.as_ref() {
-        if *key == cache_key {
+    // The supervisor writes this file while a working tunnel exists.
+    let base_url = fs::read_to_string(art_dir()?.join("tunnel-url")).unwrap_or_default();
+    if let Some((uri, base, url)) = LAST_ART.lock().ok()?.as_ref() {
+        // Without a tunnel, keep the link Discord may already have loaded.
+        if *uri == song.url && (*base == base_url || base_url.is_empty()) {
             return url.clone();
         }
     }
+    if base_url.is_empty() {
+        return None;
+    }
 
+    let uri = song.url.clone();
     let mut url = embedded_art_url(mpd, &base_url, &song.url).await;
     if url.is_none() {
         // Upstream sets no time limit, and the status can't update while we wait.
@@ -214,7 +223,7 @@ async fn cover_url(mpd: &MultiHostClient, online: &mut AlbumArtClient, song: Son
             .flatten();
     }
     if let Ok(mut last) = LAST_ART.lock() {
-        *last = Some((cache_key, url.clone()));
+        *last = Some((uri, base_url, url.clone()));
     }
     url
 }
@@ -237,12 +246,7 @@ async fn embedded_art_url(mpd: &MultiHostClient, base_url: &str, song_uri: &str)
 
 fn publish_embedded_art(base_url: &str, data: &[u8], mime: Option<&str>) -> Option<String> {
     let extension = image_extension(data, mime)?;
-    let art_dir = std::env::var_os("MPD_DISCORD_RPC_ART_DIR")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .map(|home| PathBuf::from(home).join(".cache/mpd-discord-rpc-art"))
-        })?;
+    let art_dir = art_dir()?;
 
     if let Err(err) = fs::create_dir_all(&art_dir) {
         error!("Could not create artwork directory: {err}");

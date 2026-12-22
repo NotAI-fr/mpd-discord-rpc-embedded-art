@@ -8,8 +8,8 @@ case "${1:-help}" in
   start) exec systemctl --user start "$SERVICE" ;;
   stop) exec systemctl --user stop "$SERVICE" ;;
   url)
-    url="$(journalctl --user -u "$SERVICE" -o cat --no-pager 2>/dev/null | grep -Eo 'https://[[:alnum:]-]+\.trycloudflare\.com' | grep -v '//api\.' | tail -n 1 || true)"
-    if [[ -n "$url" ]]; then printf '%s\n' "$url"; else echo "No Quick Tunnel URL logged yet. Try: mpd-discord-art logs" >&2; exit 1; fi
+    file="$HOME/.cache/mpd-discord-rpc-art/tunnel-url"
+    if [[ -s "$file" ]]; then printf '%s\n' "$(<"$file")"; else echo "No working Quick Tunnel right now. Try: mpd-discord-art logs" >&2; exit 1; fi
     ;;
   help|--help|-h)
     cat <<'EOF'
@@ -18,7 +18,7 @@ Usage: mpd-discord-art <command>
 Commands:
   status   Show service status
   logs     Follow logs live
-  url      Print latest Quick Tunnel URL
+  url      Print the current Quick Tunnel URL
   restart  Restart the RPC, artwork server, and tunnel
   start    Start the setup
   stop     Stop the setup
