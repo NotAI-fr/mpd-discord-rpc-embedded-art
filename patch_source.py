@@ -62,10 +62,7 @@ replace(
 
 replace(
     "let url = self.album_art_client.get_album_art_url(song).await;",
-    "let url = match embedded_art_url(mpd, &song.url).await {\n"
-    "                    Some(url) => Some(url),\n"
-    "                    None => self.album_art_client.get_album_art_url(song).await,\n"
-    "                };",
+    "let url = cover_url(mpd, &mut self.album_art_client, song).await;",
     1,
     "MusicBrainz artwork lookup",
 )
@@ -193,23 +190,39 @@ impl Drop for DiscordWatchdog {
     }
 }
 
-/// Last song we looked up embedded art for, and the URL we published (if any).
-/// MPD sends events for pause, seek and queue edits too; this avoids re-reading
-/// and re-writing the same cover every time.
+/// Last song we looked up a cover for, and the URL we found (if any).
+/// MPD sends events for pause, seek and queue edits too; this looks up each
+/// song only once, whether or not a cover was found.
 static LAST_ART: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
 
-async fn embedded_art_url(mpd: &MultiHostClient, song_uri: &str) -> Option<String> {
+/// The cover from MPD, or else from MusicBrainz.
+async fn cover_url(mpd: &MultiHostClient, online: &mut AlbumArtClient, song: Song) -> Option<String> {
     let base_url = std::env::var("MPD_DISCORD_RPC_ART_BASE_URL").ok()?;
-    let cache_key = format!("{base_url}\n{song_uri}");
+    let cache_key = format!("{base_url}\n{}", song.url);
     if let Some((key, url)) = LAST_ART.lock().ok()?.as_ref() {
         if *key == cache_key {
             return url.clone();
         }
     }
 
+    let mut url = embedded_art_url(mpd, &base_url, &song.url).await;
+    if url.is_none() {
+        // Upstream sets no time limit, and the status can't update while we wait.
+        url = tokio::time::timeout(Duration::from_secs(10), online.get_album_art_url(song))
+            .await
+            .ok()
+            .flatten();
+    }
+    if let Ok(mut last) = LAST_ART.lock() {
+        *last = Some((cache_key, url.clone()));
+    }
+    url
+}
+
+async fn embedded_art_url(mpd: &MultiHostClient, base_url: &str, song_uri: &str) -> Option<String> {
     let uri = song_uri.to_owned();
-    let url = match mpd.with_client(|client| async move { client.album_art(&uri).await }).await {
-        Ok(Ok(Some((data, mime)))) => publish_embedded_art(&base_url, &data, mime.as_deref()),
+    match mpd.with_client(|client| async move { client.album_art(&uri).await }).await {
+        Ok(Ok(Some((data, mime)))) => publish_embedded_art(base_url, &data, mime.as_deref()),
         Ok(Ok(None)) => None,
         Ok(Err(err)) => {
             debug!("MPD artwork lookup failed: {err:?}");
@@ -219,11 +232,7 @@ async fn embedded_art_url(mpd: &MultiHostClient, song_uri: &str) -> Option<Strin
             debug!("MPD artwork lookup failed: {err:?}");
             None
         }
-    };
-    if let Ok(mut last) = LAST_ART.lock() {
-        *last = Some((cache_key, url.clone()));
     }
-    url
 }
 
 fn publish_embedded_art(base_url: &str, data: &[u8], mime: Option<&str>) -> Option<String> {

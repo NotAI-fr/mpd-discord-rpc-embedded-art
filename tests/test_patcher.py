@@ -62,7 +62,7 @@ class PatcherTests(unittest.TestCase):
             self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
             patched = source.read_text()
             self.assertEqual(patched.count("service.update_state(&mpd, &status, current_song)"), 3)
-            self.assertEqual(patched.count("embedded_art_url(mpd, &song.url)"), 1)
+            self.assertEqual(patched.count("let url = cover_url(mpd, &mut self.album_art_client, song).await;"), 1)
             self.assertEqual(patched.count("refresh.tick()"), 1)
             self.assertEqual(patched.count("DISCORD_READY.store("), 3)
             self.assertEqual(patched.count("DiscordWatchdog::start()"), 2)
