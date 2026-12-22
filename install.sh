@@ -18,12 +18,11 @@ done
 command -v cloudflared >/dev/null 2>&1 || fail "cloudflared was not found in PATH. Install cloudflared first."
 systemctl --user cat mpd-discord-rpc.service >/dev/null 2>&1 || fail "The mpd-discord-rpc user systemd service was not found. Install mpd-discord-rpc first."
 
-# If this setup was already installed, stop its supervisor before checking port 8765.
-if [[ -f "$DROPIN" ]] && grep -q 'mpd-discord-rpc-embedded-art/supervisor.py' "$DROPIN"; then
-    systemctl --user stop mpd-discord-rpc.service || true
-fi
-
-if python3 - "$PORT" <<'PY'
+# When updating, the running add-on is the one using the port. It keeps running
+# until the new version is built, so a failed build changes nothing.
+if [[ -f "$DROPIN" ]] && systemctl --user is-active --quiet mpd-discord-rpc.service; then
+    echo "Updating the running add-on."
+elif python3 - "$PORT" <<'PY'
 import socket, sys
 s = socket.socket()
 s.settimeout(0.25)
@@ -56,15 +55,13 @@ else
     fi
 fi
 
-install -m755 "$PACKAGE_DIR/patch_source.py" "$LIBEXEC_DIR/patch_source.py"
-install -m755 "$PACKAGE_DIR/supervisor.py" "$LIBEXEC_DIR/supervisor.py"
-install -m755 "$PACKAGE_DIR/art-server.py" "$LIBEXEC_DIR/art-server.py"
-install -m755 "$PACKAGE_DIR/mpd-discord-art" "$BIN_DIR/mpd-discord-art"
-
-python3 "$LIBEXEC_DIR/patch_source.py" "$SRC_DIR/src/main.rs"
+python3 "$PACKAGE_DIR/patch_source.py" "$SRC_DIR/src/main.rs"
 echo "Building patched RPC binary (package-managed binary is left untouched)..."
 cargo build --locked --release --manifest-path "$SRC_DIR/Cargo.toml"
 install -Dm755 "$SRC_DIR/target/release/mpd-discord-rpc" "$BIN_DIR/mpd-discord-rpc"
+install -m755 "$PACKAGE_DIR/supervisor.py" "$LIBEXEC_DIR/supervisor.py"
+install -m755 "$PACKAGE_DIR/art-server.py" "$LIBEXEC_DIR/art-server.py"
+install -m755 "$PACKAGE_DIR/mpd-discord-art" "$BIN_DIR/mpd-discord-art"
 
 cat > "$DROPIN" <<EOF
 [Service]
