@@ -77,6 +77,9 @@ EOF
 
 systemctl --user daemon-reload
 systemctl --user enable mpd-discord-rpc.service >/dev/null
+# The package only starts it together with a user MPD service; also start it at
+# login, for people whose MPD runs system-wide.
+systemctl --user add-wants default.target mpd-discord-rpc.service
 systemctl --user restart mpd-discord-rpc.service
 sleep 2
 if ! systemctl --user is-active --quiet mpd-discord-rpc.service; then

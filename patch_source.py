@@ -294,10 +294,9 @@ fn prune_old_art(art_dir: &std::path::Path, current: &str) {
         if name == current || Some(name) == keep_previous.as_deref() {
             continue;
         }
-        let is_cover = name.starts_with("cover.")
-            || name.split_once('.').is_some_and(|(stem, _)| {
-                stem.len() == 16 && stem.bytes().all(|b| b.is_ascii_hexdigit())
-            });
+        let is_cover = name.split_once('.').is_some_and(|(stem, _)| {
+            stem.len() == 16 && stem.bytes().all(|b| b.is_ascii_hexdigit())
+        });
         if is_cover {
             let _ = fs::remove_file(entry.path());
         }
