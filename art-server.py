@@ -11,7 +11,6 @@ HOST = "127.0.0.1"
 PORT = int(os.environ.get("MPD_DISCORD_RPC_ART_SERVER_PORT", "8765"))
 MIME_TYPES = {
     ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
     ".png": "image/png",
     ".webp": "image/webp",
     ".gif": "image/gif",
