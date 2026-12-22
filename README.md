@@ -42,7 +42,7 @@ bash install.sh
 ```
 
 1. Checks required commands and confirms the upstream user service exists.
-2. Clones upstream `mpd-discord-rpc` at `v1.11.0`, then applies a guarded patch. On a reinstall it reuses the existing clone (and its build cache) but resets it to a clean copy of the pinned version first.
+2. Clones upstream `mpd-discord-rpc` at `v1.12.0`, then applies a guarded patch. On a reinstall it reuses the existing clone (and its build cache) but resets it to a clean copy of the pinned version first.
 3. Builds with Cargo's lockfile (`--locked`) and only switches the user service after a successful build.
 4. Installs the helper command and a systemd override, then enables and starts the service.
 
