@@ -89,6 +89,16 @@ class PatcherTests(unittest.TestCase):
             self.assertEqual(source.read_text(), before)
 
 
+class SupervisorTests(unittest.TestCase):
+    def test_cloudflare_error_is_not_a_tunnel(self):
+        spec = importlib.util.spec_from_file_location("supervisor", ROOT / "supervisor.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        error = 'failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": dial tcp'
+        self.assertIsNone(module.TUNNEL_PATTERN.search(error))
+        self.assertTrue(module.TUNNEL_PATTERN.search("|  https://some-words-here.trycloudflare.com  |"))
+
+
 class ArtServerTests(unittest.TestCase):
     def test_only_hashed_cover_names_are_allowed(self):
         spec = importlib.util.spec_from_file_location("art_server", ROOT / "art-server.py")
