@@ -9,7 +9,7 @@ ART_DIR="$HOME/.cache/mpd-discord-rpc-art"
 DROPIN_DIR="$HOME/.config/systemd/user/mpd-discord-rpc.service.d"
 DROPIN="$DROPIN_DIR/embedded-art.conf"
 PORT=8765
-UPSTREAM_REF="${MPD_DISCORD_RPC_UPSTREAM_REF:-v1.11.0}"
+UPSTREAM_REF="${MPD_DISCORD_RPC_UPSTREAM_REF:-v1.12.0}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 for cmd in git cargo rustc python3 systemctl install; do
