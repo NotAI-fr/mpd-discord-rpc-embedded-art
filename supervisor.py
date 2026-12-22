@@ -20,13 +20,14 @@ HOME = Path.home()
 ART_DIR = Path(os.environ.get("MPD_DISCORD_RPC_ART_DIR", str(HOME / ".cache/mpd-discord-rpc-art"))).expanduser()
 RPC_BIN = Path(os.environ.get("MPD_DISCORD_RPC_BIN", str(HOME / ".local/bin/mpd-discord-rpc"))).expanduser()
 SERVER_PORT = int(os.environ.get("MPD_DISCORD_RPC_ART_SERVER_PORT", "8765"))
-TUNNEL_PATTERN = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
+# api.trycloudflare.com is Cloudflare's own address; it shows up in error messages.
+TUNNEL_PATTERN = re.compile(r"https://(?!api\.)[a-zA-Z0-9-]+\.trycloudflare\.com")
 # cloudflared keeps retrying forever after Cloudflare drops a quick tunnel
 # (e.g. after suspend), so watch for it instead of waiting for an exit.
 TUNNEL_GONE_PATTERN = re.compile(r"Tunnel not found|Unauthorized", re.IGNORECASE)
 HEALTH_INTERVAL = 30      # seconds between public reachability checks
 HEALTH_FAILURES = 3       # consecutive failures before the tunnel is replaced
-READY_TIMEOUT = 90        # max wait for a new tunnel before launching the RPC anyway
+READY_TIMEOUT = 90        # max wait for a new tunnel to work before it is replaced
 STOP = threading.Event()
 
 logging.basicConfig(
@@ -113,7 +114,11 @@ class TunnelHealth(threading.Thread):
 
     def run(self) -> None:
         # New quick-tunnel hostnames can take a few seconds to become routable.
+        deadline = time.monotonic() + READY_TIMEOUT
         while not (STOP.is_set() or self.done.is_set()):
+            if time.monotonic() >= deadline:
+                self.dead.set()
+                return
             if self.check():
                 log.info("Quick Tunnel reachable from the internet")
                 self.ready.set()
@@ -206,7 +211,6 @@ def main() -> int:
 
             health = TunnelHealth(public_url)
             health.start()
-            ready_deadline = time.monotonic() + READY_TIMEOUT
             rpc = None
             restart_rpc_at = 0.0
             while not STOP.is_set():
@@ -222,7 +226,7 @@ def main() -> int:
                     log.warning("Cloudflare dropped the Quick Tunnel; starting a new one")
                     break
                 if health.dead.is_set():
-                    log.warning("Quick Tunnel stopped answering; starting a new one")
+                    log.warning("Quick Tunnel is not answering; starting a new one")
                     break
                 if server.poll() is not None:
                     log.error("Artwork HTTP server exited (code %s)", server.returncode)
@@ -232,11 +236,8 @@ def main() -> int:
                 if tunnel.poll() is not None:
                     log.warning("Cloudflare tunnel ended (code %s); renewing URL and RPC", tunnel.returncode)
                     break
-                if rpc is None and not health.ready.is_set() and time.monotonic() < ready_deadline:
-                    pass  # don't hand Discord a URL it can't fetch yet
-                elif rpc is None and time.monotonic() >= restart_rpc_at:
-                    if not health.ready.is_set():
-                        log.warning("Quick Tunnel not reachable after %ss; launching the RPC anyway", READY_TIMEOUT)
+                # Don't hand Discord a URL it can't fetch yet.
+                if rpc is None and health.ready.is_set() and time.monotonic() >= restart_rpc_at:
                     child_env = base_env.copy()
                     child_env["MPD_DISCORD_RPC_ART_BASE_URL"] = public_url
                     log.info("Launching RPC with embedded-art URL %s", public_url)

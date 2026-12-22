@@ -8,7 +8,7 @@ case "${1:-help}" in
   start) exec systemctl --user start "$SERVICE" ;;
   stop) exec systemctl --user stop "$SERVICE" ;;
   url)
-    url="$(journalctl --user -u "$SERVICE" -o cat --no-pager 2>/dev/null | grep -Eo 'https://[[:alnum:]-]+\.trycloudflare\.com' | tail -n 1 || true)"
+    url="$(journalctl --user -u "$SERVICE" -o cat --no-pager 2>/dev/null | grep -Eo 'https://[[:alnum:]-]+\.trycloudflare\.com' | grep -v '//api\.' | tail -n 1 || true)"
     if [[ -n "$url" ]]; then printf '%s\n' "$url"; else echo "No Quick Tunnel URL logged yet. Try: mpd-discord-art logs" >&2; exit 1; fi
     ;;
   help|--help|-h)
