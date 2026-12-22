@@ -107,7 +107,7 @@ No terminals need to stay open. The service starts at your next user login.
 Useful commands:
   mpd-discord-art status    Show service status
   mpd-discord-art logs      Follow service and tunnel logs
-  mpd-discord-art url       Print the most recently logged Quick Tunnel URL
+  mpd-discord-art url       Print the current Quick Tunnel URL
   mpd-discord-art restart   Restart the full setup
   mpd-discord-art stop      Stop everything
   mpd-discord-art start     Start everything
@@ -119,5 +119,5 @@ Raw systemd commands:
 Uninstall/revert:
   bash "$PACKAGE_DIR/uninstall.sh"
 
-Note: Quick Tunnel URLs change when cloudflared restarts. This supervisor detects the new URL and restarts the RPC with it. The artwork endpoint is public to anyone who has that URL; it only serves the current cover images, not your music files.
+Note: Quick Tunnel URLs change when cloudflared restarts. This supervisor detects the new URL and uses it for covers. The artwork endpoint is public to anyone who has that URL; it only serves the current cover images, not your music files.
 EOF

@@ -19,6 +19,8 @@ HERE = Path(__file__).resolve().parent
 HOME = Path.home()
 ART_DIR = Path(os.environ.get("MPD_DISCORD_RPC_ART_DIR", str(HOME / ".cache/mpd-discord-rpc-art"))).expanduser()
 RPC_BIN = Path(os.environ.get("MPD_DISCORD_RPC_BIN", str(HOME / ".local/bin/mpd-discord-rpc"))).expanduser()
+# Holds the public address of the working tunnel; the RPC reads it for each cover.
+URL_FILE = ART_DIR / "tunnel-url"
 SERVER_PORT = int(os.environ.get("MPD_DISCORD_RPC_ART_SERVER_PORT", "8765"))
 # api.trycloudflare.com is Cloudflare's own address; it shows up in error messages.
 TUNNEL_PATTERN = re.compile(r"https://(?!api\.)[a-zA-Z0-9-]+\.trycloudflare\.com")
@@ -176,6 +178,18 @@ def wait_for_tunnel(cloudflared: str, base_env: dict[str, str]):
     return None, None, None
 
 
+def keep_rpc_running(env: dict[str, str]) -> None:
+    """Run the RPC whether or not there is a tunnel, restarting it if it exits."""
+    while not STOP.is_set():
+        rpc = start_streamed("mpd-discord-rpc", [str(RPC_BIN)], env)
+        while rpc.poll() is None and not STOP.wait(1):
+            pass
+        if not STOP.is_set():
+            log.warning("mpd-discord-rpc exited (code %s); retrying in 2 seconds", rpc.returncode)
+            STOP.wait(2)
+        stop_process(rpc, "mpd-discord-rpc")
+
+
 def main() -> int:
     cloudflared = shutil.which("cloudflared")
     if not cloudflared:
@@ -201,6 +215,10 @@ def main() -> int:
         log.error("Artwork HTTP server exited immediately; is port %s already in use?", SERVER_PORT)
         return 1
 
+    URL_FILE.unlink(missing_ok=True)
+    rpc_thread = threading.Thread(target=keep_rpc_running, args=(base_env,), name="rpc")
+    rpc_thread.start()
+
     try:
         while not STOP.is_set():
             tunnel, public_url, notices = wait_for_tunnel(cloudflared, base_env)
@@ -211,8 +229,7 @@ def main() -> int:
 
             health = TunnelHealth(public_url)
             health.start()
-            rpc = None
-            restart_rpc_at = 0.0
+            published = False
             while not STOP.is_set():
                 gone = False
                 while True:
@@ -230,32 +247,27 @@ def main() -> int:
                     break
                 if server.poll() is not None:
                     log.error("Artwork HTTP server exited (code %s)", server.returncode)
-                    stop_process(rpc, "mpd-discord-rpc")
                     stop_process(tunnel, "cloudflared")
                     return 1
                 if tunnel.poll() is not None:
-                    log.warning("Cloudflare tunnel ended (code %s); renewing URL and RPC", tunnel.returncode)
+                    log.warning("Cloudflare tunnel ended (code %s); starting a new one", tunnel.returncode)
                     break
                 # Don't hand Discord a URL it can't fetch yet.
-                if rpc is None and health.ready.is_set() and time.monotonic() >= restart_rpc_at:
-                    child_env = base_env.copy()
-                    child_env["MPD_DISCORD_RPC_ART_BASE_URL"] = public_url
-                    log.info("Launching RPC with embedded-art URL %s", public_url)
-                    rpc = start_streamed("mpd-discord-rpc", [str(RPC_BIN)], child_env)
-                elif rpc is not None and rpc.poll() is not None:
-                    log.warning("mpd-discord-rpc exited (code %s); retrying in 2 seconds", rpc.returncode)
-                    rpc = None
-                    restart_rpc_at = time.monotonic() + 2
+                if not published and health.ready.is_set():
+                    URL_FILE.write_text(public_url)
+                    published = True
                 STOP.wait(0.5)
 
             health.done.set()
-            stop_process(rpc, "mpd-discord-rpc")
+            URL_FILE.unlink(missing_ok=True)
             stop_process(tunnel, "cloudflared")
             if not STOP.is_set():
                 STOP.wait(2)
 
     finally:
         STOP.set()
+        rpc_thread.join()
+        URL_FILE.unlink(missing_ok=True)
         stop_process(server, "art-server")
     log.info("Supervisor stopped cleanly")
     return 0
