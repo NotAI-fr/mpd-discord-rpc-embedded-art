@@ -17,6 +17,9 @@ async fn f() {
                     ServiceEvent::Ready => {
                     },
                     ServiceEvent::Error(err) => {
+                        error!("{err}");
+                        sleep(Duration::from_secs(IDLE_TIME)).await;
+                        service.start();
                     }
                 }
             },
@@ -33,8 +36,18 @@ async fn f() {
         service.update_state(&status, current_song).await;
     }
 }
+fn new() {
+        drpc.on_disconnected(|_| {
+            info!("discord rpc disconnected");
+        });
+}
 async fn update_state(&mut self, status: &Status, current_song: Option<SongInQueue>) {
+        const MAX_BYTES: usize = 128;
+        if playing {
     let url = self.album_art_client.get_album_art_url(song).await;
+                let res = self.drpc.set_activity(|act| act);
+        } else if let Err(why) = self.drpc.clear_activity() {
+        }
 }
 /// Extracts the formatting tokens from a formatting string
 '''
@@ -51,7 +64,8 @@ class PatcherTests(unittest.TestCase):
             self.assertEqual(patched.count("service.update_state(&mpd, &status, current_song)"), 3)
             self.assertEqual(patched.count("embedded_art_url(mpd, &song.url)"), 1)
             self.assertEqual(patched.count("refresh.tick()"), 1)
-            self.assertEqual(patched.count("DISCORD_READY.store("), 2)
+            self.assertEqual(patched.count("DISCORD_READY.store("), 3)
+            self.assertEqual(patched.count("DiscordWatchdog::start()"), 2)
             second = subprocess.run([sys.executable, str(PATCHER), str(source)], text=True, capture_output=True)
             self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
             self.assertIn("already present and verified", second.stdout)

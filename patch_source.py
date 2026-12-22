@@ -77,7 +77,14 @@ replace(
     "    loop {\n        tokio::select! {\n",
     "    let mut refresh = tokio::time::interval(Duration::from_secs(15));\n"
     "    refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);\n"
+    "    let mut waiting_for_discord = false;\n"
     "    loop {\n        tokio::select! {\n"
+    "            _ = sleep(Duration::from_secs(IDLE_TIME)), if waiting_for_discord => {\n"
+    "                if discord_running() {\n"
+    "                    waiting_for_discord = false;\n"
+    "                    service.start();\n"
+    "                }\n"
+    "            }\n"
     "            _ = refresh.tick() => {\n"
     "                if DISCORD_READY.load(std::sync::atomic::Ordering::Relaxed) {\n"
     "                    if let Ok((Some(status), current_song)) = mpd.with_client(|client| async move {\n"
@@ -104,16 +111,87 @@ replace(
     1,
     "Discord ready handler",
 )
+# Retrying the connection every 3 seconds fills the log while Discord is closed.
+# Wait quietly until Discord accepts connections instead.
 replace(
-    "                    ServiceEvent::Error(err) => {\n",
-    "                    ServiceEvent::Error(err) => {\n"
-    "                        DISCORD_READY.store(false, std::sync::atomic::Ordering::Relaxed);\n",
+    "                        error!(\"{err}\");\n"
+    "                        sleep(Duration::from_secs(IDLE_TIME)).await;\n"
+    "                        service.start();\n",
+    "                        DISCORD_READY.store(false, std::sync::atomic::Ordering::Relaxed);\n"
+    "                        info!(\"Discord is not reachable ({err}); waiting for it to open\");\n"
+    "                        waiting_for_discord = true;\n",
     1,
     "Discord error handler",
 )
 
-HELPERS = r'''/// Whether the Discord connection is up; the periodic refresh only runs then.
+# A message sent while Discord is closed never gets a reply, and upstream waits
+# for that reply forever. Don't send while disconnected, and use a watchdog for
+# the moment between Discord closing and us noticing.
+replace(
+    "            info!(\"discord rpc disconnected\");\n",
+    "            info!(\"discord rpc disconnected\");\n"
+    "            DISCORD_READY.store(false, std::sync::atomic::Ordering::Relaxed);\n",
+    1,
+    "Discord disconnect handler",
+)
+replace(
+    "        const MAX_BYTES: usize = 128;\n",
+    "        const MAX_BYTES: usize = 128;\n\n"
+    "        if !DISCORD_READY.load(std::sync::atomic::Ordering::Relaxed) {\n"
+    "            return;\n"
+    "        }\n",
+    1,
+    "update_state start",
+)
+replace(
+    "                let res = self.drpc.set_activity(",
+    "                let _watchdog = DiscordWatchdog::start();\n"
+    "                let res = self.drpc.set_activity(",
+    1,
+    "set_activity call",
+)
+replace(
+    "        } else if let Err(why) = self.drpc.clear_activity() {\n",
+    "        } else if let Err(why) = {\n"
+    "            let _watchdog = DiscordWatchdog::start();\n"
+    "            self.drpc.clear_activity()\n"
+    "        } {\n",
+    1,
+    "clear_activity call",
+)
+
+HELPERS = r'''/// Whether the Discord connection is up; nothing is sent to Discord otherwise.
 static DISCORD_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether Discord accepts connections (its socket file can outlive it).
+fn discord_running() -> bool {
+    let root = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    discord_presence::connection::location::SocketId::blank()
+        .resolve_path(root)
+        .is_some_and(|path| std::os::unix::net::UnixStream::connect(path).is_ok())
+}
+
+/// Exits the program if Discord doesn't reply in time; the supervisor restarts
+/// it. Discord can hold back a reply for 15 seconds when rate limiting.
+struct DiscordWatchdog(tokio::task::JoinHandle<()>);
+
+impl DiscordWatchdog {
+    fn start() -> Self {
+        Self(tokio::spawn(async {
+            sleep(Duration::from_secs(30)).await;
+            error!("Discord did not reply for 30 seconds; restarting");
+            std::process::exit(1);
+        }))
+    }
+}
+
+impl Drop for DiscordWatchdog {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
 
 /// Last song we looked up embedded art for, and the URL we published (if any).
 /// MPD sends events for pause, seek and queue edits too; this avoids re-reading
